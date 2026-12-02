@@ -41,12 +41,11 @@ public enum Difficulty {
         return multiplier;
     }
 
-    // Every preset gives a whole number today; rounding keeps the count right if a preset changes.
     public int getMines() {
         return (int) Math.round(rows * cols * densityPercent / 100.0);
     }
 
-    // A loop instead of valueOf, so an unknown name isn't handled by catching an exception.
+    // A loop instead of valueOf, so that an unknown name isn't handled by catching an exception.
     public static Difficulty fromText(String text) {
         if (text == null) {
             throw new InvalidRequestException("difficulty is required");
