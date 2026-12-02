@@ -351,7 +351,7 @@ turn every one of them into a 500.
 | `service` | `GameService`, `ScoreService` | A / B |
 | `model` | `Game` (entity), `GameStatus`, `Difficulty`, `Score` (entity) | A / A / B / B |
 | `repository` | `GameRepository`, `ScoreRepository` | A / B |
-| `dto` | request and response classes (plain classes with getters, like `PersonForm` in the prototype) | B |
+| `dto` | `CreateGameRequest`, `GameResponse`, `HintResponse` (A) · `DifficultyResponse`, `LeaderboardEntryResponse` (B). Plain classes with a no-arg constructor, getters and setters, like `PersonForm` in the prototype | A / B |
 | `exception` | the 3 exceptions, `ErrorResponse`, `GlobalExceptionHandler` | B |
 | `solver` | `Solver`, `Position` | B |
 | `client` | `MinesweeperBot` (has its own `main()`) | B |
@@ -383,6 +383,7 @@ public class Position {          // 0-based, internal
     // constructor + getters
 }
 
+@Component                       // a Spring bean, so A can inject it; the bot simply uses new Solver()
 public class Solver {
     // board = exactly the "board" field of the game response ("H", "F", "0".."8")
     public List<Position> findSafeCells(List<List<String>> board)
@@ -401,7 +402,9 @@ When a game becomes `WON` or `LOST`, `GameService` calls:
 ```java
 scoreService.recordFinishedGame(game);
 ```
-`ScoreService` calculates the score (formula 1.7) and saves a `Score`. It returns the score so A can put it in the game.
+`ScoreService` calculates the score (formula 1.7) and returns it, so A can put it in the game.
+It saves a `Score` row **only if the game is not a bot game** (that is how bot games stay off the leaderboard).
+A calls it **exactly once per game**, at the moment the status changes from `IN_PROGRESS` to `WON` or `LOST`.
 For this, `Game` (A) offers these getters:
 `getId()`, `getDifficulty()`, `getStatus()`, `getSafeCellsRevealed()`, `getElapsedSeconds()`, `getHintsUsed()`, `isBot()`.
 
@@ -409,6 +412,27 @@ For this, `Game` (A) offers these getters:
 
 One row per game, not one row per cell. The board is kept as text, one character per cell:
 - `mineLayout`: `'1'` = mine, `'0'` = no mine (`null` until the first click)
-- `cellStates`: `'H'` hidden, `'F'` flagged, `'R'` revealed
+- `cellStates`: `'H'` hidden, `'F'` flagged, `'R'` revealed, `'X'` exploded mine (only after losing)
 
 Cell `(r, c)` (0-based) is character number `r * cols + c`.
+
+Both strings are up to 2,500 characters long, so they need `@Column(length = 2500)`
+(the default database column is only 255 characters).
+
+### 4.6 The bot reuses `GameResponse`
+
+The bot reads game responses into A's `GameResponse` class. That only works if `GameResponse` has a
+**public no-arg constructor and a setter for every field** (Jackson fills it in through the setters).
+
+### 4.7 Sync points (who pushes what, when)
+
+| # | When (approx.) | Who → whom | What |
+|---|----------------|------------|------|
+| 1 | today, ~45 min after splitting | B → A | `Difficulty`, the 3 exceptions, `ErrorResponse`, `GlobalExceptionHandler` |
+| 2 | today, ~20:30 | A → B | `GameResponse`, `CreateGameRequest`, working create / get / reveal / flag endpoints |
+| 3 | today, 21:00–22:00 | together | integration: play a whole game with curl, try the junk requests |
+| 4 | tomorrow, ~11:00 | B → A | `Solver` + `Position` (with tests) → A builds the hint |
+| 5 | tomorrow, ~13:00 | B → A | `ScoreService.recordFinishedGame` → A connects the score hook |
+| – | tomorrow, 16:00 | both | swap and attack each other's code |
+| – | tomorrow, 19:00 | both | README, fresh clone + build, code walkthrough |
+| – | tomorrow, 22:00 | both | submit (midnight is the buffer) |
