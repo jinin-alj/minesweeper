@@ -4,14 +4,18 @@ import com.example.minesweeper.dto.CreateGameRequest;
 import com.example.minesweeper.dto.GameResponse;
 import com.example.minesweeper.exception.GameNotFoundException;
 import com.example.minesweeper.exception.InvalidMoveException;
+import com.example.minesweeper.exception.InvalidRequestException;
 import com.example.minesweeper.model.Difficulty;
 import com.example.minesweeper.model.Game;
 import com.example.minesweeper.model.GameStatus;
 import com.example.minesweeper.repository.GameRepository;
 import org.springframework.stereotype.Service;
 
+import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
+import java.util.Random;
 
 @Service
 public class GameService {
@@ -47,8 +51,97 @@ public class GameService {
         gameRepository.deleteById(id);
     }
 
+    public GameResponse reveal(Long id, int row, int col) {
+        Game game = findGame(id);
+        int index = toIndex(game, row, col);
+        checkInProgress(game);
+        if (game.getCellState(index) == Game.FLAGGED) {
+            throw new InvalidMoveException("This cell is flagged. Remove the flag first.");
+        }
+        if (game.getCellState(index) == Game.REVEALED) {
+            throw new InvalidMoveException("This cell is already revealed");
+        }
+        if (!game.areMinesPlaced()) {
+            placeMines(game, index);
+            game.setStartedAt(LocalDateTime.now());
+        }
+        if (game.isMine(index)) {
+            game.setCellState(index, Game.EXPLODED);
+            finishGame(game, GameStatus.LOST);
+        } else {
+            openCells(game, index);
+            checkWin(game);
+        }
+        game.clearPendingHint();
+        return toResponse(gameRepository.save(game));
+    }
+
     private Game findGame(Long id) {
         return gameRepository.findById(id).orElseThrow(() -> new GameNotFoundException(id));
+    }
+
+    private int toIndex(Game game, int row, int col) {
+        if (row < 1 || row > game.getRows()) {
+            throw new InvalidRequestException("row must be between 1 and " + game.getRows());
+        }
+        if (col < 1 || col > game.getCols()) {
+            throw new InvalidRequestException("col must be between 1 and " + game.getCols());
+        }
+        return (row - 1) * game.getCols() + (col - 1);
+    }
+
+    private void checkInProgress(Game game) {
+        if (game.getStatus() != GameStatus.IN_PROGRESS) {
+            throw new InvalidMoveException("This game is already over (" + game.getStatus() + ")");
+        }
+    }
+
+    private void placeMines(Game game, int firstClickIndex) {
+        List<Integer> safeZone = neighbours(game, firstClickIndex);
+        safeZone.add(firstClickIndex);
+        List<Integer> candidates = new ArrayList<>();
+        for (int index = 0; index < game.getCellCount(); index++) {
+            if (!safeZone.contains(index)) {
+                candidates.add(index);
+            }
+        }
+        Random random = (game.getSeed() == null) ? new Random() : new Random(game.getSeed());
+        Collections.shuffle(candidates, random);
+        char[] layout = "0".repeat(game.getCellCount()).toCharArray();
+        for (int mine = 0; mine < game.getMineCount(); mine++) {
+            layout[candidates.get(mine)] = '1';
+        }
+        game.setMineLayout(new String(layout));
+    }
+
+    private void openCells(Game game, int startIndex) {
+        List<Integer> cellsToOpen = new ArrayList<>();
+        cellsToOpen.add(startIndex);
+        while (!cellsToOpen.isEmpty()) {
+            int index = cellsToOpen.remove(cellsToOpen.size() - 1);
+            if (game.getCellState(index) != Game.HIDDEN) {
+                continue;
+            }
+            game.setCellState(index, Game.REVEALED);
+            if (countAdjacentMines(game, index) == 0) {
+                for (int neighbour : neighbours(game, index)) {
+                    if (game.getCellState(neighbour) == Game.HIDDEN) {
+                        cellsToOpen.add(neighbour);
+                    }
+                }
+            }
+        }
+    }
+
+    private void checkWin(Game game) {
+        if (game.getSafeCellsRevealed() == game.getCellCount() - game.getMineCount()) {
+            finishGame(game, GameStatus.WON);
+        }
+    }
+
+    private void finishGame(Game game, GameStatus result) {
+        game.setStatus(result);
+        game.setEndedAt(LocalDateTime.now());
     }
 
     private List<Integer> neighbours(Game game, int index) {

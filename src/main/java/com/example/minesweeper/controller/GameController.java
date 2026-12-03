@@ -41,4 +41,9 @@ public class GameController {
         gameService.deleteGame(id);
         return ResponseEntity.noContent().build();
     }
+
+    @PostMapping("/{id}/cells/{row}/{col}/reveal")
+    public GameResponse reveal(@PathVariable Long id, @PathVariable int row, @PathVariable int col) {
+        return gameService.reveal(id, row, col);
+    }
 }
