@@ -7,6 +7,16 @@ public class HintResponse {
     private String reason;
     private int hintsLeft;
 
+    public HintResponse() {
+    }
+
+    public HintResponse(int row, int col, String reason, int hintsLeft) {
+        this.row = row;
+        this.col = col;
+        this.reason = reason;
+        this.hintsLeft = hintsLeft;
+    }
+
     public int getRow() {
         return row;
     }
