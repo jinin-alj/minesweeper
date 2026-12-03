@@ -28,10 +28,12 @@ public class GameService {
 
     private final GameRepository gameRepository;
     private final Solver solver;
+    private final ScoreService scoreService;
 
-    public GameService(GameRepository gameRepository, Solver solver) {
+    public GameService(GameRepository gameRepository, Solver solver, ScoreService scoreService) {
         this.gameRepository = gameRepository;
         this.solver = solver;
+        this.scoreService = scoreService;
     }
 
     public GameResponse createGame(CreateGameRequest request) {
@@ -267,6 +269,7 @@ public class GameService {
     private void finishGame(Game game, GameStatus result) {
         game.setStatus(result);
         game.setEndedAt(LocalDateTime.now());
+        game.setScore(scoreService.recordFinishedGame(game));
     }
 
     private List<Integer> neighbours(Game game, int index) {
