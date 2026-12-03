@@ -76,6 +76,29 @@ public class GameService {
         return toResponse(gameRepository.save(game));
     }
 
+    public GameResponse placeFlag(Long id, int row, int col) {
+        Game game = findGame(id);
+        int index = toIndex(game, row, col);
+        checkInProgress(game);
+        if (game.getCellState(index) == Game.REVEALED) {
+            throw new InvalidMoveException("You can't flag a revealed cell");
+        }
+        game.setCellState(index, Game.FLAGGED);
+        game.clearPendingHint();
+        return toResponse(gameRepository.save(game));
+    }
+
+    public GameResponse removeFlag(Long id, int row, int col) {
+        Game game = findGame(id);
+        int index = toIndex(game, row, col);
+        checkInProgress(game);
+        if (game.getCellState(index) == Game.FLAGGED) {
+            game.setCellState(index, Game.HIDDEN);
+        }
+        game.clearPendingHint();
+        return toResponse(gameRepository.save(game));
+    }
+
     private Game findGame(Long id) {
         return gameRepository.findById(id).orElseThrow(() -> new GameNotFoundException(id));
     }
