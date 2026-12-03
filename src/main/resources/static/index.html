@@ -1,0 +1,327 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Minesweeper</title>
+    <style>
+        body {
+            font-family: sans-serif;
+            margin: 20px;
+        }
+        #controls, #status, #message {
+            margin-bottom: 12px;
+        }
+        #board {
+            display: grid;
+            margin-bottom: 16px;
+        }
+        .cell {
+            box-sizing: border-box;
+            border: 1px solid #777;
+            background: #ddd;
+            text-align: center;
+            line-height: 28px;
+            user-select: none;
+        }
+        .cell.H {
+            background: #bbb;
+        }
+        .cell.F {
+            background: #f3c95b;
+        }
+        .cell.X {
+            background: #e55;
+        }
+        .cell.W {
+            background: #b76;
+        }
+        .hint {
+            outline: 4px solid #20a74a;
+            outline-offset: -4px;
+        }
+        table {
+            border-collapse: collapse;
+        }
+        th, td {
+            border: 1px solid #bbb;
+            padding: 5px 8px;
+        }
+    </style>
+</head>
+<body>
+    <h1>Minesweeper</h1>
+    <div id="controls">
+        <label for="difficulty">Difficulty</label>
+        <select id="difficulty"></select>
+        <button id="new-game">New game</button>
+        <button id="hint">Hint</button>
+    </div>
+    <div id="status"></div>
+    <div id="message"></div>
+    <div id="board"></div>
+    <h2>Leaderboard</h2>
+    <div id="leaderboard"></div>
+
+    <script>
+        let game = null;
+        let busy = false;
+        let hintPosition = null;
+        let shownElapsedSeconds = 0;
+
+        async function callApi(method, url, body) {
+            let response;
+            try {
+                response = await fetch(url, {
+                    method: method,
+                    headers: body ? { "Content-Type": "application/json" } : {},
+                    body: body ? JSON.stringify(body) : undefined
+                });
+            } catch (networkError) {
+                showMessage("Server not reachable. Is it running?");
+                return null;
+            }
+            if (response.status === 204) {
+                return {};
+            }
+            let data = null;
+            try {
+                data = await response.json();
+            } catch (parseError) {
+                data = null;
+            }
+            if (!response.ok) {
+                showMessage(data && data.message
+                    ? data.message
+                    : "Error " + response.status);
+                return null;
+            }
+            return data;
+        }
+
+        function showMessage(message) {
+            document.getElementById("message").textContent = message;
+        }
+
+        async function loadDifficulties() {
+            const difficulties = await callApi("GET", "/api/difficulties");
+            if (!difficulties) {
+                return;
+            }
+            const select = document.getElementById("difficulty");
+            select.replaceChildren();
+            for (const difficulty of difficulties) {
+                const option = document.createElement("option");
+                option.value = difficulty.name;
+                option.textContent = difficulty.name;
+                select.appendChild(option);
+            }
+        }
+
+        async function createGame() {
+            if (busy) {
+                return;
+            }
+            busy = true;
+            showMessage("");
+            const difficulty = document.getElementById("difficulty").value;
+            const result = await callApi("POST", "/api/games",
+                { difficulty: difficulty });
+            busy = false;
+            if (result) {
+                useGame(result);
+                history.replaceState(null, "", "?game=" + result.id);
+            }
+        }
+
+        function useGame(result) {
+            game = result;
+            hintPosition = null;
+            shownElapsedSeconds = result.elapsedSeconds;
+            drawBoard();
+            updateStatus();
+            if (result.status !== "IN_PROGRESS") {
+                refreshLeaderboard();
+            }
+        }
+
+        function updateStatus() {
+            if (!game) {
+                document.getElementById("status").textContent = "";
+                return;
+            }
+            let text = "Mines: " + game.minesRemaining
+                + " | Time: " + shownElapsedSeconds
+                + " | Hints: " + game.hintsLeft
+                + " | " + game.status;
+            if (game.score !== null) {
+                text += " | Score: " + game.score;
+            }
+            document.getElementById("status").textContent = text;
+        }
+
+        function drawBoard() {
+            const boardElement = document.getElementById("board");
+            boardElement.replaceChildren();
+            const cellSize = Math.max(12, Math.min(32,
+                Math.floor(720 / game.cols)));
+            boardElement.style.gridTemplateColumns =
+                "repeat(" + game.cols + ", " + cellSize + "px)";
+            for (let row = 0; row < game.rows; row++) {
+                for (let col = 0; col < game.cols; col++) {
+                    const symbol = game.board[row][col];
+                    const cell = document.createElement("button");
+                    cell.type = "button";
+                    cell.className = "cell " + symbol;
+                    cell.style.width = cellSize + "px";
+                    cell.style.height = cellSize + "px";
+                    cell.style.lineHeight = (cellSize - 2) + "px";
+                    cell.textContent = symbol === "H" ? "" : symbol;
+                    if (hintPosition
+                            && hintPosition.row === row + 1
+                            && hintPosition.col === col + 1) {
+                        cell.classList.add("hint");
+                    }
+                    cell.addEventListener("click", function() {
+                        leftClick(row, col, symbol);
+                    });
+                    cell.addEventListener("contextmenu", function(event) {
+                        event.preventDefault();
+                        rightClick(row, col, symbol);
+                    });
+                    boardElement.appendChild(cell);
+                }
+            }
+        }
+
+        async function leftClick(row, col, symbol) {
+            if (busy || !game || game.status !== "IN_PROGRESS") {
+                return;
+            }
+            let action = null;
+            if (symbol === "H") {
+                action = "reveal";
+            } else if (/^[1-8]$/.test(symbol)) {
+                action = "chord";
+            } else {
+                return;
+            }
+            busy = true;
+            showMessage("");
+            const result = await callApi("POST",
+                "/api/games/" + game.id + "/cells/" + (row + 1)
+                    + "/" + (col + 1) + "/" + action);
+            busy = false;
+            if (result) {
+                useGame(result);
+            }
+        }
+
+        async function rightClick(row, col, symbol) {
+            if (busy || !game || game.status !== "IN_PROGRESS") {
+                return;
+            }
+            if (symbol !== "H" && symbol !== "F") {
+                return;
+            }
+            busy = true;
+            showMessage("");
+            let method = symbol === "H" ? "PUT" : "DELETE";
+            const result = await callApi(method,
+                "/api/games/" + game.id + "/cells/" + (row + 1)
+                    + "/" + (col + 1) + "/flag");
+            busy = false;
+            if (result) {
+                useGame(result);
+            }
+        }
+
+        async function requestHint() {
+            if (busy || !game || game.status !== "IN_PROGRESS") {
+                return;
+            }
+            busy = true;
+            showMessage("");
+            const result = await callApi("POST",
+                "/api/games/" + game.id + "/hint");
+            busy = false;
+            if (result) {
+                hintPosition = { row: result.row, col: result.col };
+                game.hintsLeft = result.hintsLeft;
+                drawBoard();
+                updateStatus();
+                showMessage("Hint: " + result.reason);
+            }
+        }
+
+        async function loadGame(id) {
+            const result = await callApi("GET", "/api/games/" + id);
+            if (result) {
+                useGame(result);
+            }
+        }
+
+        async function refreshLeaderboard() {
+            const container = document.getElementById("leaderboard");
+            const entries = await callApi("GET", "/api/leaderboard?limit=10");
+            if (!entries) {
+                return;
+            }
+            container.replaceChildren();
+            if (entries.length === 0) {
+                const paragraph = document.createElement("p");
+                paragraph.textContent = "No scores yet";
+                container.appendChild(paragraph);
+                return;
+            }
+            const table = document.createElement("table");
+            const header = document.createElement("tr");
+            for (const name of ["Rank", "Score", "Difficulty", "Time", "Hints"]) {
+                const cell = document.createElement("th");
+                cell.textContent = name;
+                header.appendChild(cell);
+            }
+            table.appendChild(header);
+            for (const entry of entries) {
+                const row = document.createElement("tr");
+                for (const value of [entry.rank, entry.score,
+                        entry.difficulty, entry.elapsedSeconds, entry.hintsUsed]) {
+                    const cell = document.createElement("td");
+                    cell.textContent = String(value);
+                    row.appendChild(cell);
+                }
+                table.appendChild(row);
+            }
+            container.appendChild(table);
+        }
+
+        document.getElementById("new-game").addEventListener("click", createGame);
+        document.getElementById("hint").addEventListener("click", requestHint);
+        setInterval(function() {
+            if (game && game.status === "IN_PROGRESS") {
+                shownElapsedSeconds++;
+                updateStatus();
+            }
+        }, 1000);
+
+        (async function start() {
+            await loadDifficulties();
+            await refreshLeaderboard();
+            const parameters = new URLSearchParams(window.location.search);
+            const gameId = parameters.get("game");
+            if (gameId) {
+                await loadGame(gameId);
+                if (parameters.get("watch") === "1") {
+                    setInterval(function() {
+                        if (!busy) {
+                            loadGame(gameId);
+                        }
+                    }, 1000);
+                }
+            } else {
+                await createGame();
+            }
+        })();
+    </script>
+</body>
+</html>
