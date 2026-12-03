@@ -2,6 +2,7 @@ package com.example.minesweeper.controller;
 
 import com.example.minesweeper.dto.CreateGameRequest;
 import com.example.minesweeper.dto.GameResponse;
+import com.example.minesweeper.dto.HintResponse;
 import com.example.minesweeper.service.GameService;
 import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
@@ -61,5 +62,10 @@ public class GameController {
     @PostMapping("/{id}/cells/{row}/{col}/chord")
     public GameResponse chord(@PathVariable Long id, @PathVariable int row, @PathVariable int col) {
         return gameService.chord(id, row, col);
+    }
+
+    @PostMapping("/{id}/hint")
+    public HintResponse hint(@PathVariable Long id) {
+        return gameService.hint(id);
     }
 }

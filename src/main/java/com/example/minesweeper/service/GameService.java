@@ -2,6 +2,7 @@ package com.example.minesweeper.service;
 
 import com.example.minesweeper.dto.CreateGameRequest;
 import com.example.minesweeper.dto.GameResponse;
+import com.example.minesweeper.dto.HintResponse;
 import com.example.minesweeper.exception.GameNotFoundException;
 import com.example.minesweeper.exception.InvalidMoveException;
 import com.example.minesweeper.exception.InvalidRequestException;
@@ -9,6 +10,8 @@ import com.example.minesweeper.model.Difficulty;
 import com.example.minesweeper.model.Game;
 import com.example.minesweeper.model.GameStatus;
 import com.example.minesweeper.repository.GameRepository;
+import com.example.minesweeper.solver.Position;
+import com.example.minesweeper.solver.Solver;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
@@ -24,9 +27,11 @@ public class GameService {
     private static final int MAX_HINTS = 3;
 
     private final GameRepository gameRepository;
+    private final Solver solver;
 
-    public GameService(GameRepository gameRepository) {
+    public GameService(GameRepository gameRepository, Solver solver) {
         this.gameRepository = gameRepository;
+        this.solver = solver;
     }
 
     public GameResponse createGame(CreateGameRequest request) {
@@ -141,6 +146,23 @@ public class GameService {
         return toResponse(gameRepository.save(game));
     }
 
+    public HintResponse hint(Long id) {
+        Game game = findGame(id);
+        checkInProgress(game);
+        if (!game.areMinesPlaced()) {
+            throw new InvalidMoveException("Your first click is always safe, click anywhere");
+        }
+        if (!game.hasPendingHint()) {
+            if (game.getHintsUsed() >= MAX_HINTS) {
+                throw new InvalidMoveException("No hints left");
+            }
+            chooseHint(game);
+            game.addHintUsed();
+            gameRepository.save(game);
+        }
+        return toHintResponse(game);
+    }
+
     private Game findGame(Long id) {
         return gameRepository.findById(id).orElseThrow(() -> new GameNotFoundException(id));
     }
@@ -196,6 +218,44 @@ public class GameService {
                 }
             }
         }
+    }
+
+    private void chooseHint(Game game) {
+        for (Position position : solver.findSafeCells(buildBoard(game))) {
+            int index = position.getRow() * game.getCols() + position.getCol();
+            if (game.getCellState(index) == Game.HIDDEN && !game.isMine(index)) {
+                game.setPendingHint(index, "DEDUCED");
+                return;
+            }
+        }
+        List<Integer> hiddenSafeCells = new ArrayList<>();
+        List<Integer> wronglyFlaggedCells = new ArrayList<>();
+        for (int index = 0; index < game.getCellCount(); index++) {
+            if (game.isMine(index)) {
+                continue;
+            }
+            if (game.getCellState(index) == Game.HIDDEN) {
+                hiddenSafeCells.add(index);
+            } else if (game.getCellState(index) == Game.FLAGGED) {
+                wronglyFlaggedCells.add(index);
+            }
+        }
+        if (!hiddenSafeCells.isEmpty()) {
+            int randomCell = hiddenSafeCells.get(new Random().nextInt(hiddenSafeCells.size()));
+            game.setPendingHint(randomCell, "LUCKY");
+        } else {
+            game.setPendingHint(wronglyFlaggedCells.get(0), "WRONG_FLAG");
+        }
+    }
+
+    private HintResponse toHintResponse(Game game) {
+        int index = game.getHintIndex();
+        HintResponse response = new HintResponse();
+        response.setRow(index / game.getCols() + 1);
+        response.setCol(index % game.getCols() + 1);
+        response.setReason(game.getHintReason());
+        response.setHintsLeft(MAX_HINTS - game.getHintsUsed());
+        return response;
     }
 
     private void checkWin(Game game) {
