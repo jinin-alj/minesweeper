@@ -99,6 +99,48 @@ public class GameService {
         return toResponse(gameRepository.save(game));
     }
 
+    public GameResponse chord(Long id, int row, int col) {
+        Game game = findGame(id);
+        int index = toIndex(game, row, col);
+        checkInProgress(game);
+        if (game.getCellState(index) != Game.REVEALED) {
+            throw new InvalidMoveException("You can only chord a revealed number");
+        }
+        int minesAround = countAdjacentMines(game, index);
+        if (minesAround == 0) {
+            throw new InvalidMoveException("There is nothing to chord around a 0");
+        }
+        List<Integer> neighbours = neighbours(game, index);
+        int flagsAround = 0;
+        for (int neighbour : neighbours) {
+            if (game.getCellState(neighbour) == Game.FLAGGED) {
+                flagsAround++;
+            }
+        }
+        if (flagsAround != minesAround) {
+            throw new InvalidMoveException("This " + minesAround + " has " + flagsAround + " flags around it");
+        }
+        boolean exploded = false;
+        for (int neighbour : neighbours) {
+            if (game.getCellState(neighbour) != Game.HIDDEN) {
+                continue;
+            }
+            if (game.isMine(neighbour)) {
+                game.setCellState(neighbour, Game.EXPLODED);
+                exploded = true;
+            } else {
+                openCells(game, neighbour);
+            }
+        }
+        if (exploded) {
+            finishGame(game, GameStatus.LOST);
+        } else {
+            checkWin(game);
+        }
+        game.clearPendingHint();
+        return toResponse(gameRepository.save(game));
+    }
+
     private Game findGame(Long id) {
         return gameRepository.findById(id).orElseThrow(() -> new GameNotFoundException(id));
     }

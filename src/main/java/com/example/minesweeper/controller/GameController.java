@@ -57,4 +57,9 @@ public class GameController {
     public GameResponse removeFlag(@PathVariable Long id, @PathVariable int row, @PathVariable int col) {
         return gameService.removeFlag(id, row, col);
     }
+
+    @PostMapping("/{id}/cells/{row}/{col}/chord")
+    public GameResponse chord(@PathVariable Long id, @PathVariable int row, @PathVariable int col) {
+        return gameService.chord(id, row, col);
+    }
 }
