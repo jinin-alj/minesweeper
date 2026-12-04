@@ -8,6 +8,9 @@
         body {
             font-family: sans-serif;
             margin: 20px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
         }
         #controls, #status, #message {
             margin-bottom: 12px;
@@ -68,6 +71,8 @@
         let busy = false;
         let hintPosition = null;
         let shownElapsedSeconds = 0;
+        let timerStarted = false;
+        let watchIntervalId = null;
 
         async function callApi(method, url, body) {
             let response;
@@ -122,6 +127,10 @@
             if (busy) {
                 return;
             }
+            if (watchIntervalId !== null) {
+                clearInterval(watchIntervalId);
+                watchIntervalId = null;
+            }
             busy = true;
             showMessage("");
             const difficulty = document.getElementById("difficulty").value;
@@ -131,6 +140,8 @@
             if (result) {
                 useGame(result);
                 history.replaceState(null, "", "?game=" + result.id);
+            } else if (game) {
+                document.getElementById("difficulty").value = game.difficulty;
             }
         }
 
@@ -138,6 +149,12 @@
             game = result;
             hintPosition = null;
             shownElapsedSeconds = result.elapsedSeconds;
+            timerStarted = result.board.some(function(row) {
+                return row.some(function(symbol) {
+                    return /^[0-8]$/.test(symbol);
+                });
+            });
+            document.getElementById("difficulty").value = result.difficulty;
             drawBoard();
             updateStatus();
             if (result.status !== "IN_PROGRESS") {
@@ -150,7 +167,8 @@
                 document.getElementById("status").textContent = "";
                 return;
             }
-            let text = "Mines: " + game.minesRemaining
+            let text = game.difficulty
+                + " | Mines: " + game.minesRemaining
                 + " | Time: " + shownElapsedSeconds
                 + " | Hints: " + game.hintsLeft
                 + " | " + game.status;
@@ -296,9 +314,10 @@
         }
 
         document.getElementById("new-game").addEventListener("click", createGame);
+        document.getElementById("difficulty").addEventListener("change", createGame);
         document.getElementById("hint").addEventListener("click", requestHint);
         setInterval(function() {
-            if (game && game.status === "IN_PROGRESS") {
+            if (game && timerStarted && game.status === "IN_PROGRESS") {
                 shownElapsedSeconds++;
                 updateStatus();
             }
@@ -312,7 +331,7 @@
             if (gameId) {
                 await loadGame(gameId);
                 if (parameters.get("watch") === "1") {
-                    setInterval(function() {
+                    watchIntervalId = setInterval(function() {
                         if (!busy) {
                             loadGame(gameId);
                         }
